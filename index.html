@@ -547,7 +547,7 @@ function doImport(text){const {out,bad}=importText(text);if(!out.length){setMsg(
   out.forEach(p=>{if(!p.name)p.name=nextNameFor(P().points.length);P().points.push(p);});
   setMsg("importMsg",`Imported ${out.length} point${out.length>1?"s":""}.`+(bad.length?` Skipped line${bad.length>1?"s":""} ${bad.join(", ")}.`:""),bad.length?"err":"ok");save();refreshAll(true);}
 function nextNameFor(n){let s="",i=n;do{s=String.fromCharCode(65+i%26)+s;i=Math.floor(i/26)-1;}while(i>=0);return s;}
-function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+function download(name,blob){if(window.AndroidSaver){const r=new FileReader();r.onload=()=>{const b64=String(r.result).split(",")[1]||"";const msg=window.AndroidSaver.save(name,blob.type||"application/octet-stream",b64);if(msg)setMsg("exportMsg",msg,msg.indexOf("Saved")===0?"ok":"err");};r.readAsDataURL(blob);return;}const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
 const safe=()=>P().name.replace(/[^\w\-]+/g,"_");
 $("exportCsv").onclick=()=>{const g=P().grid;const rows=["name,latitude,longitude,easting,northing,datum,zone"];
   P().points.forEach(p=>{const u=toGrid(p,g);rows.push(`${JSON.stringify(p.name)},${p.lat.toFixed(8)},${p.lon.toFixed(8)},${u.E.toFixed(3)},${u.N.toFixed(3)},${g.datum},${g.zone}${g.hemi}`);});
@@ -568,7 +568,7 @@ function refreshAll(refit){renderParcels();syncGridUI();renderTable();renderResu
 refreshAll(true);renderConv();
 
 /* Offline install when served over http(s) next to sw.js */
-if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{});}
+if("serviceWorker" in navigator&&!window.AndroidSaver&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{});}
 window.__survey={llToUtm,utmToLl,arcToWgs,wgsToArc,compute,parseAngle,importText,ELL};
 })();
 </script>

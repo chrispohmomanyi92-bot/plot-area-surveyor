@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The web app (index.html, icons, ...) lives at the repo root and is copied
+// into the APK's assets on every build, so there is only one copy to edit.
+def webRoot = rootProject.file('..')
+def webAssets = layout.buildDirectory.dir('generated/webassets')
+tasks.register('copyWebApp', Copy) {
+    from(webRoot) {
+        include 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'
+    }
+    into webAssets.map { it.dir('www') }
+}
+
+android {
+    namespace 'com.plotarea.surveyor'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.plotarea.surveyor'
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+    }
+
+    signingConfigs {
+        // A fixed key kept in the repo so every new APK installs as an update
+        // over the previous one (keeps saved plots). Not for Play Store use.
+        app {
+            storeFile file('plotarea.keystore')
+            storePassword 'plotarea'
+            keyAlias 'plotarea'
+            keyPassword 'plotarea'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.app
+        }
+        debug {
+            signingConfig signingConfigs.app
+        }
+    }
+
+    sourceSets {
+        main.assets.srcDir(webAssets)
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild') { dependsOn 'copyWebApp' }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
