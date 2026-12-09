@@ -83,6 +83,7 @@ canvas{width:100%;height:100%;display:block}
 details summary{cursor:pointer;font-weight:600;font-size:.9rem}
 .gps-status{font-family:var(--f-num);font-size:.84rem}
 .field-btn{width:100%;font-size:1.15rem;padding:16px 12px;border-radius:10px;white-space:normal}
+button:disabled{opacity:.45;cursor:default}
 .field-btn.busy{background:var(--warn);border-color:var(--warn);color:#1b1b1b}
 .field-steps{margin:6px 0 10px;padding-left:20px;font-size:.88rem}
 .field-steps li{margin:2px 0}
@@ -124,12 +125,24 @@ pre.report{white-space:pre-wrap;font-family:var(--f-num);font-size:.8rem;backgro
       <li>Stand on the first beacon and press the big green button.</li>
       <li>Keep still until it says the beacon is saved (about 30 seconds).</li>
       <li>Walk to the next beacon, in order around the plot, and press it again.</li>
+      <li>After the last beacon, press <b>Finish plot</b> to close the shape and see the final area.</li>
     </ol>
     <button id="fieldBtn" class="primary field-btn">Capture beacon A</button>
     <div class="gps-status" id="fieldStatus" style="margin-top:8px"></div>
-    <div class="row" style="margin-top:8px;align-items:center"><button id="fieldUndo" class="small">Undo last beacon</button><button id="fieldNew" class="small">Start a new plot</button><span class="hint" id="fieldPlot" style="margin:0"></span></div>
+    <div class="row" style="margin-top:8px;align-items:center"><button id="fieldUndo" class="small">Undo last beacon</button><button id="fieldFinish" class="small primary">✓ Finish plot</button><button id="fieldNew" class="small">Start a new plot</button><span class="hint" id="fieldPlot" style="margin:0"></span></div>
     <div class="mini-wrap" id="miniWrap"><canvas id="mini"></canvas></div>
     <div class="field-area"><b id="fieldArea">—</b><span class="hint" id="fieldSub" style="margin:0"></span></div>
+    <div id="fieldDone" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+      <div style="font-weight:700;color:var(--accent)">✓ Plot finished</div>
+      <div class="gps-status" id="fieldSummary" style="margin-top:4px"></div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap">
+        <button id="fdPng" class="small">Save drawing (PNG)</button>
+        <button id="fdCsv" class="small">Save points (CSV)</button>
+        <button id="fdCopy" class="small">Copy report</button>
+        <button id="fdReopen" class="small">Add more beacons</button>
+      </div>
+      <div class="msg" id="fdMsg"></div>
+    </div>
   </section>
   <section class="card o1" id="gridCard">
     <h2>Working grid</h2>
@@ -596,7 +609,10 @@ try{if(window.AndroidSaver&&AndroidSaver.version)$("appVer").textContent=" · ap
 let fieldWatch=null,fieldFixes=[],fieldT0=0;
 const mini=$("mini");
 function renderField(){const n=P().points.length;
-  if(fieldWatch===null)$("fieldBtn").textContent=`Capture beacon ${nextName()}`;
+  const done=!!P().done;
+  if(fieldWatch===null){$("fieldBtn").textContent=done?"Plot finished — press Add more beacons to continue":`Capture beacon ${nextName()}`;$("fieldBtn").disabled=done;}
+  $("fieldFinish").disabled=done||n<3;$("fieldDone").hidden=!done;
+  if(done&&R&&R.n>=3)$("fieldSummary").textContent=`${n} beacons · area ${fmt(R.area,2)} m² = ${fmt(R.area/1e4,4)} ha = ${fmt(R.area/4046.8564224,3)} acres · perimeter ${fmt(R.perim,2)} m`;
   $("fieldUndo").disabled=!n||fieldWatch!==null;$("fieldNew").disabled=fieldWatch!==null;$("fieldPlot").textContent=`Plot: ${P().name}`;
   if(R&&R.n>=3){$("fieldArea").textContent=fmt(R.area,2)+" m²";$("fieldSub").textContent=`${fmt(R.area/1e4,4)} ha · ${fmt(R.area/4046.8564224,3)} acres · ${n} beacons · perimeter ${fmt(R.perim,1)} m`;}
   else{$("fieldArea").textContent=n?`${n} beacon${n>1?"s":""}`:"No beacons yet";$("fieldSub").textContent=`Area shows after 3 beacons.`;}
@@ -614,8 +630,8 @@ function drawMini(live){const w=mini.clientWidth,h=mini.clientHeight;if(!w||!h)r
   const S=p=>[w/2+(p.E-cx)*sc,h/2-(p.N-cy)*sc];const sp=xy.map(S),n=sp.length;
   if(n>=3){g.beginPath();sp.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fillStyle=col.fill;g.fill();}
   if(n>=2){g.beginPath();sp.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.strokeStyle=col.plot;g.lineWidth=2.5;g.lineJoin="round";g.stroke();}
-  if(n>=3){g.save();g.setLineDash([6,5]);g.beginPath();g.moveTo(sp[n-1][0],sp[n-1][1]);g.lineTo(sp[0][0],sp[0][1]);g.strokeStyle=col.plot;g.lineWidth=2;g.stroke();g.restore();}
-  if(R)R.sides.forEach(s=>{if(s.to===0&&n>=3&&s.from===n-1)return;const a=sp[s.from],b=sp[s.to];if(!a||!b)return;g.font="600 11px "+fnum;g.textAlign="center";g.textBaseline="middle";
+  if(n>=3){g.save();if(!P().done)g.setLineDash([6,5]);else g.lineWidth=2.5;g.beginPath();g.moveTo(sp[n-1][0],sp[n-1][1]);g.lineTo(sp[0][0],sp[0][1]);g.strokeStyle=col.plot;if(!P().done)g.lineWidth=2;g.stroke();g.restore();}
+  if(R)R.sides.forEach(s=>{if(!P().done&&s.to===0&&n>=3&&s.from===n-1)return;const a=sp[s.from],b=sp[s.to];if(!a||!b)return;g.font="600 11px "+fnum;g.textAlign="center";g.textBaseline="middle";
     const t=fmt(s.ground,1)+" m",tw=g.measureText(t).width,mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;g.fillStyle=col.bg;g.globalAlpha=.85;g.fillRect(mx-tw/2-3,my-7,tw+6,14);g.globalAlpha=1;g.fillStyle=col.ink;g.fillText(t,mx,my);});
   let cxS=0,cyS=0;sp.forEach(p=>{cxS+=p[0];cyS+=p[1];});if(n){cxS/=n;cyS/=n;}
   sp.forEach((p,i)=>{g.beginPath();g.arc(p[0],p[1],5,0,Math.PI*2);g.fillStyle=col.panel;g.fill();g.lineWidth=2.2;g.strokeStyle=col.plot;g.stroke();
@@ -650,8 +666,15 @@ $("fieldBtn").onclick=()=>{
       drawMini(fieldAverage());if(fieldFixes.length>=30)fieldStop(true);},
     err=>{$("fieldStatus").textContent=err.code===1?"Location permission was refused. Allow location for this app, then try again.":"GPS error: "+err.message+". Try again.";fieldStop(false);},
     {enableHighAccuracy:true,maximumAge:0,timeout:30000});};
+$("fieldFinish").onclick=()=>{if(fieldWatch!==null)fieldStop(true);if(P().points.length<3){$("fieldStatus").textContent="You need at least 3 beacons to finish a plot.";return;}
+  P().done=true;save();refreshAll(true);$("fieldStatus").textContent=`Plot “${P().name}” finished. The last beacon is joined back to beacon ${P().points[0].name}.`;
+  $("fieldDone").scrollIntoView({behavior:"smooth",block:"nearest"});};
+$("fdReopen").onclick=()=>{P().done=false;save();refreshAll(false);$("fieldStatus").textContent="You can capture more beacons now. Press Finish plot again when done.";};
+$("fdPng").onclick=()=>{$("exportPng").click();setTimeout(()=>{$("fdMsg").textContent=$("exportMsg").textContent;$("fdMsg").className=$("exportMsg").className;},800);};
+$("fdCsv").onclick=()=>{$("exportCsv").click();setTimeout(()=>{$("fdMsg").textContent=$("exportMsg").textContent;$("fdMsg").className=$("exportMsg").className;},800);};
+$("fdCopy").onclick=()=>{$("copyReport").click();setTimeout(()=>{$("fdMsg").textContent=$("exportMsg").textContent;$("fdMsg").className=$("exportMsg").className;},800);};
 $("fieldNew").onclick=()=>{$("newParcel").click();$("fieldStatus").textContent=`Started “${P().name}”. Stand on the first beacon and press the green button.`;};
-$("fieldUndo").onclick=()=>{const pts=P().points;if(!pts.length)return;const q=pts.pop();save();refreshAll(true);$("fieldStatus").textContent=`Removed beacon ${q.name}.`;};
+$("fieldUndo").onclick=()=>{const pts=P().points;if(!pts.length)return;P().done=false;const q=pts.pop();save();refreshAll(true);$("fieldStatus").textContent=`Removed beacon ${q.name}.`;};
 new ResizeObserver(()=>drawMini()).observe($("miniWrap"));
 refreshAll(true);renderConv();
 
