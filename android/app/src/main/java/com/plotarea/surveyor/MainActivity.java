@@ -169,6 +169,15 @@ public class MainActivity extends Activity {
     /** Called from the page's download() to save CSV / PNG exports into Downloads. */
     private class Saver {
         @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "?";
+            }
+        }
+
+        @JavascriptInterface
         public String save(String name, String mime, String base64) {
             byte[] data;
             try {
