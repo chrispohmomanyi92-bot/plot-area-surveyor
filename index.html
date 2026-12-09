@@ -357,20 +357,21 @@ document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{showMode=b.da
 function fillForm(p){$("pName").value=p.name||"";$("ddLat").value=p.lat.toFixed(7);$("ddLon").value=p.lon.toFixed(7);
   $("dmsLat").value=toDMS(p.lat,"N","S");$("dmsLon").value=toDMS(p.lon,"E","W");const u=toGrid(p,P().grid);$("utmE").value=u.E.toFixed(3);$("utmN").value=u.N.toFixed(3);}
 function clearForm(){["pName","ddLat","ddLon","dmsLat","dmsLon","utmE","utmN"].forEach(i=>$(i).value="");}
-function readForm(){let lat,lon;
+function readForm(){let lat,lon,warn="";
   if(inMode==="dd"){lat=parseAngle($("ddLat").value,true);lon=parseAngle($("ddLon").value,false);}
   else if(inMode==="dms"){lat=parseAngle($("dmsLat").value,true);lon=parseAngle($("dmsLon").value,false);}
   else{const E=parseNum($("utmE").value),N=parseNum($("utmN").value);if(!isFinite(E)||!isFinite(N))return {err:"Type the easting and northing in metres, for example 243512.30 and 9625321.75."};
-    if(E<100000||E>900000)return {err:"Easting should be between 100,000 and 900,000 m. Check that easting and northing are not swapped."};
-    if(N<0||N>10000000)return {err:"Northing should be between 0 and 10,000,000 m."};const ll=fromGrid(E,N,P().grid);lat=ll.lat;lon=ll.lon;}
+    if(E<=0||E>=1000000)return {err:"Easting should be between 100,000 and 900,000 m. Check that easting and northing are not swapped."};
+    if(N<0||N>10000000)return {err:"Northing should be between 0 and 10,000,000 m."};const ll=fromGrid(E,N,P().grid);lat=ll.lat;lon=ll.lon;
+    if(E<100000||E>900000)warn=`Note: easting ${Math.round(E).toLocaleString()} is outside the usual range for zone ${P().grid.zone}${P().grid.hemi}. If the point looks wrong, check the UTM zone.`;}
   if(!isFinite(lat))return {err:"The latitude could not be read. Use -3.3869, or 3 23 12.8 S."};
   if(!isFinite(lon))return {err:"The longitude could not be read. Use 36.683, or 36 40 58.8 E."};
-  return {lat,lon};}
+  return {lat,lon,warn};}
 function nextName(){const n=P().points.length;let s="",i=n;do{s=String.fromCharCode(65+i%26)+s;i=Math.floor(i/26)-1;}while(i>=0);return s;}
 $("addBtn").onclick=()=>{const r=readForm();if(r.err){setMsg("formMsg",r.err,"err");return;}
   const name=$("pName").value.trim()||(editIdx>=0?P().points[editIdx].name:nextName());
-  if(editIdx>=0){P().points[editIdx]={name,lat:r.lat,lon:r.lon};setMsg("formMsg",`Updated point ${name}.`,"ok");endEdit();}
-  else{if(!P().points.length)autoZone(r.lat,r.lon);P().points.push({name,lat:r.lat,lon:r.lon});setMsg("formMsg",`Added point ${name}.`,"ok");clearForm();}
+  if(editIdx>=0){P().points[editIdx]={name,lat:r.lat,lon:r.lon};setMsg("formMsg",`Updated point ${name}.`+(r.warn?" "+r.warn:""),r.warn?"err":"ok");endEdit();}
+  else{if(!P().points.length)autoZone(r.lat,r.lon);P().points.push({name,lat:r.lat,lon:r.lon});setMsg("formMsg",`Added point ${name}.`+(r.warn?" "+r.warn:""),r.warn?"err":"ok");clearForm();}
   save();refreshAll(true);};
 $("cancelEdit").onclick=()=>{endEdit();clearForm();setMsg("formMsg","");renderTable();draw();};
 function startEdit(i){editIdx=i;selIdx=i;fillForm(P().points[i]);$("formTitle").textContent=`Edit point ${P().points[i].name}`;$("addBtn").textContent="Save changes";$("cancelEdit").hidden=false;renderTable();draw();
@@ -395,8 +396,11 @@ let gpsFix=[];
 function stopGps(use){if(gpsWatch!==null)navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null;$("gpsBtn").textContent="Use GPS position";
   if(use&&gpsFix.length){const acc=Math.min(...gpsFix.map(f=>f.accuracy));const good=gpsFix.filter(f=>f.accuracy<=acc*2);
     let w=0,la=0,lo=0;good.forEach(f=>{const wi=1/(f.accuracy*f.accuracy);w+=wi;la+=f.latitude*wi;lo+=f.longitude*wi;});la/=w;lo/=w;
+    const g=P().grid,tz=Math.min(60,Math.max(1,Math.floor((lo+180)/6)+1)),th=la<0?"S":"N";let zmsg="";
+    if(g.zone!==tz||g.hemi!==th){const old=`${g.zone}${g.hemi}`;autoZone(la,lo);refreshAll(false);
+      zmsg=` UTM zone changed from ${old} to ${tz}${th} to match where you are (your points and area are not changed). You can change it back under Working grid.`;}
     fillForm({name:$("pName").value,lat:la,lon:lo});$("pName").value=$("pName").value;
-    $("gpsStatus").textContent+=` → averaged ${good.length} fixes. Check the name, then press ${editIdx>=0?"Save changes":"Add point"}.`;}
+    $("gpsStatus").textContent+=` → averaged ${good.length} fixes. Check the name, then press ${editIdx>=0?"Save changes":"Add point"}.`+zmsg;}
   gpsFix=[];}
 
 /* Table */
