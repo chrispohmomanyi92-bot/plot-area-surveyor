@@ -82,16 +82,25 @@ canvas{width:100%;height:100%;display:block}
 .chip.warn{color:var(--warn);font-weight:600}
 details summary{cursor:pointer;font-weight:600;font-size:.9rem}
 .gps-status{font-family:var(--f-num);font-size:.84rem}
+.field-btn{width:100%;font-size:1.15rem;padding:16px 12px;border-radius:10px;white-space:normal}
+button:disabled{opacity:.45;cursor:default}
+.field-btn.busy{background:var(--warn);border-color:var(--warn);color:#1b1b1b}
+.field-steps{margin:6px 0 10px;padding-left:20px;font-size:.88rem}
+.field-steps li{margin:2px 0}
+.mini-wrap{position:relative;width:100%;aspect-ratio:4/3;background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:10px}
+.mini-wrap canvas{width:100%;height:100%;display:block}
+.field-area{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:8px}
+.field-area b{font-family:var(--f-num);font-size:1.35rem}
 pre.report{white-space:pre-wrap;font-family:var(--f-num);font-size:.8rem;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:260px;overflow:auto;margin:8px 0 0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-@media (max-width:979px){main{display:flex;flex-direction:column} .col{display:contents} .o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}}
+@media (max-width:979px){main{display:flex;flex-direction:column} .col{display:contents} .o0{order:0}.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}}
 </style>
 </head>
 <body>
 
 
 <header class="top">
-  <h1>Plot Area Surveyor<small>Coordinates · boundary drawing · area · works offline</small></h1>
+  <h1>Plot Area Surveyor<small>Coordinates · boundary drawing · area · works offline<span id="appVer"></span></small></h1>
   <div class="parcel-bar">
     <label style="min-width:170px">Plot / parcel
       <select id="parcelSel"></select></label>
@@ -110,6 +119,31 @@ pre.report{white-space:pre-wrap;font-family:var(--f-num);font-size:.8rem;backgro
 
 <main>
 <div class="col left">
+  <section class="card o0" id="fieldCard">
+    <h2>Walk the boundary with GPS</h2>
+    <ol class="field-steps">
+      <li>Stand on the first beacon and press the big green button.</li>
+      <li>Keep still until it says the beacon is saved (about 30 seconds).</li>
+      <li>Walk to the next beacon, in order around the plot, and press it again.</li>
+      <li>After the last beacon, press <b>Finish plot</b> to close the shape and see the final area.</li>
+    </ol>
+    <button id="fieldBtn" class="primary field-btn">Capture beacon A</button>
+    <div class="gps-status" id="fieldStatus" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:8px;align-items:center"><button id="fieldUndo" class="small">Undo last beacon</button><button id="fieldFinish" class="small primary">✓ Finish plot</button><button id="fieldNew" class="small">Start a new plot</button><span class="hint" id="fieldPlot" style="margin:0"></span></div>
+    <div class="mini-wrap" id="miniWrap"><canvas id="mini"></canvas></div>
+    <div class="field-area"><b id="fieldArea">—</b><span class="hint" id="fieldSub" style="margin:0"></span></div>
+    <div id="fieldDone" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+      <div style="font-weight:700;color:var(--accent)">✓ Plot finished</div>
+      <div class="gps-status" id="fieldSummary" style="margin-top:4px"></div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap">
+        <button id="fdPng" class="small">Save drawing (PNG)</button>
+        <button id="fdCsv" class="small">Save points (CSV)</button>
+        <button id="fdCopy" class="small">Copy report</button>
+        <button id="fdReopen" class="small">Add more beacons</button>
+      </div>
+      <div class="msg" id="fdMsg"></div>
+    </div>
+  </section>
   <section class="card o1" id="gridCard">
     <h2>Working grid</h2>
     <div class="grid3">
@@ -357,20 +391,21 @@ document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{showMode=b.da
 function fillForm(p){$("pName").value=p.name||"";$("ddLat").value=p.lat.toFixed(7);$("ddLon").value=p.lon.toFixed(7);
   $("dmsLat").value=toDMS(p.lat,"N","S");$("dmsLon").value=toDMS(p.lon,"E","W");const u=toGrid(p,P().grid);$("utmE").value=u.E.toFixed(3);$("utmN").value=u.N.toFixed(3);}
 function clearForm(){["pName","ddLat","ddLon","dmsLat","dmsLon","utmE","utmN"].forEach(i=>$(i).value="");}
-function readForm(){let lat,lon;
+function readForm(){let lat,lon,warn="";
   if(inMode==="dd"){lat=parseAngle($("ddLat").value,true);lon=parseAngle($("ddLon").value,false);}
   else if(inMode==="dms"){lat=parseAngle($("dmsLat").value,true);lon=parseAngle($("dmsLon").value,false);}
   else{const E=parseNum($("utmE").value),N=parseNum($("utmN").value);if(!isFinite(E)||!isFinite(N))return {err:"Type the easting and northing in metres, for example 243512.30 and 9625321.75."};
-    if(E<100000||E>900000)return {err:"Easting should be between 100,000 and 900,000 m. Check that easting and northing are not swapped."};
-    if(N<0||N>10000000)return {err:"Northing should be between 0 and 10,000,000 m."};const ll=fromGrid(E,N,P().grid);lat=ll.lat;lon=ll.lon;}
+    if(E<=0||E>=1000000)return {err:"Easting should be between 100,000 and 900,000 m. Check that easting and northing are not swapped."};
+    if(N<0||N>10000000)return {err:"Northing should be between 0 and 10,000,000 m."};const ll=fromGrid(E,N,P().grid);lat=ll.lat;lon=ll.lon;
+    if(E<100000||E>900000)warn=`Note: easting ${Math.round(E).toLocaleString()} is outside the usual range for zone ${P().grid.zone}${P().grid.hemi}. If the point looks wrong, check the UTM zone.`;}
   if(!isFinite(lat))return {err:"The latitude could not be read. Use -3.3869, or 3 23 12.8 S."};
   if(!isFinite(lon))return {err:"The longitude could not be read. Use 36.683, or 36 40 58.8 E."};
-  return {lat,lon};}
+  return {lat,lon,warn};}
 function nextName(){const n=P().points.length;let s="",i=n;do{s=String.fromCharCode(65+i%26)+s;i=Math.floor(i/26)-1;}while(i>=0);return s;}
 $("addBtn").onclick=()=>{const r=readForm();if(r.err){setMsg("formMsg",r.err,"err");return;}
   const name=$("pName").value.trim()||(editIdx>=0?P().points[editIdx].name:nextName());
-  if(editIdx>=0){P().points[editIdx]={name,lat:r.lat,lon:r.lon};setMsg("formMsg",`Updated point ${name}.`,"ok");endEdit();}
-  else{if(!P().points.length)autoZone(r.lat,r.lon);P().points.push({name,lat:r.lat,lon:r.lon});setMsg("formMsg",`Added point ${name}.`,"ok");clearForm();}
+  if(editIdx>=0){P().points[editIdx]={name,lat:r.lat,lon:r.lon};setMsg("formMsg",`Updated point ${name}.`+(r.warn?" "+r.warn:""),r.warn?"err":"ok");endEdit();}
+  else{if(!P().points.length)autoZone(r.lat,r.lon);P().points.push({name,lat:r.lat,lon:r.lon});setMsg("formMsg",`Added point ${name}.`+(r.warn?" "+r.warn:""),r.warn?"err":"ok");clearForm();}
   save();refreshAll(true);};
 $("cancelEdit").onclick=()=>{endEdit();clearForm();setMsg("formMsg","");renderTable();draw();};
 function startEdit(i){editIdx=i;selIdx=i;fillForm(P().points[i]);$("formTitle").textContent=`Edit point ${P().points[i].name}`;$("addBtn").textContent="Save changes";$("cancelEdit").hidden=false;renderTable();draw();
@@ -395,8 +430,11 @@ let gpsFix=[];
 function stopGps(use){if(gpsWatch!==null)navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null;$("gpsBtn").textContent="Use GPS position";
   if(use&&gpsFix.length){const acc=Math.min(...gpsFix.map(f=>f.accuracy));const good=gpsFix.filter(f=>f.accuracy<=acc*2);
     let w=0,la=0,lo=0;good.forEach(f=>{const wi=1/(f.accuracy*f.accuracy);w+=wi;la+=f.latitude*wi;lo+=f.longitude*wi;});la/=w;lo/=w;
+    const g=P().grid,tz=Math.min(60,Math.max(1,Math.floor((lo+180)/6)+1)),th=la<0?"S":"N";let zmsg="";
+    if(g.zone!==tz||g.hemi!==th){const old=`${g.zone}${g.hemi}`;autoZone(la,lo);refreshAll(false);
+      zmsg=` UTM zone changed from ${old} to ${tz}${th} to match where you are (your points and area are not changed). You can change it back under Working grid.`;}
     fillForm({name:$("pName").value,lat:la,lon:lo});$("pName").value=$("pName").value;
-    $("gpsStatus").textContent+=` → averaged ${good.length} fixes. Check the name, then press ${editIdx>=0?"Save changes":"Add point"}.`;}
+    $("gpsStatus").textContent+=` → averaged ${good.length} fixes. Check the name, then press ${editIdx>=0?"Save changes":"Add point"}.`+zmsg;}
   gpsFix=[];}
 
 /* Table */
@@ -547,7 +585,7 @@ function doImport(text){const {out,bad}=importText(text);if(!out.length){setMsg(
   out.forEach(p=>{if(!p.name)p.name=nextNameFor(P().points.length);P().points.push(p);});
   setMsg("importMsg",`Imported ${out.length} point${out.length>1?"s":""}.`+(bad.length?` Skipped line${bad.length>1?"s":""} ${bad.join(", ")}.`:""),bad.length?"err":"ok");save();refreshAll(true);}
 function nextNameFor(n){let s="",i=n;do{s=String.fromCharCode(65+i%26)+s;i=Math.floor(i/26)-1;}while(i>=0);return s;}
-function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+function download(name,blob){if(window.AndroidSaver){const r=new FileReader();r.onload=()=>{const b64=String(r.result).split(",")[1]||"";const msg=window.AndroidSaver.save(name,blob.type||"application/octet-stream",b64);if(msg)setMsg("exportMsg",msg,msg.indexOf("Saved")===0?"ok":"err");};r.readAsDataURL(blob);return;}const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
 const safe=()=>P().name.replace(/[^\w\-]+/g,"_");
 $("exportCsv").onclick=()=>{const g=P().grid;const rows=["name,latitude,longitude,easting,northing,datum,zone"];
   P().points.forEach(p=>{const u=toGrid(p,g);rows.push(`${JSON.stringify(p.name)},${p.lat.toFixed(8)},${p.lon.toFixed(8)},${u.E.toFixed(3)},${u.N.toFixed(3)},${g.datum},${g.zone}${g.hemi}`);});
@@ -564,11 +602,84 @@ function renderConv(){const v=parseNum($("cvVal").value.replace(/,/g,""));const 
 $("cvVal").oninput=renderConv;$("cvUnit").onchange=renderConv;
 $("cvUsePlot").onclick=()=>{if(R&&R.n>=3){$("cvUnit").value="m2";$("cvVal").value=R.area.toFixed(2);renderConv();}};
 
-function refreshAll(refit){renderParcels();syncGridUI();renderTable();renderResults();if(refit)view.fitted=false;draw();}
+function refreshAll(refit){renderParcels();syncGridUI();renderTable();renderResults();if(refit)view.fitted=false;draw();renderField();}
+
+try{if(window.AndroidSaver&&AndroidSaver.version)$("appVer").textContent=" · app version "+AndroidSaver.version();}catch(e){}
+/* ---------- Field mode: capture each beacon with GPS, live drawing ---------- */
+let fieldWatch=null,fieldFixes=[],fieldT0=0;
+const mini=$("mini");
+function renderField(){const n=P().points.length;
+  const done=!!P().done;
+  if(fieldWatch===null){$("fieldBtn").textContent=done?"Plot finished — press Add more beacons to continue":`Capture beacon ${nextName()}`;$("fieldBtn").disabled=done;}
+  $("fieldFinish").disabled=done||n<3;$("fieldDone").hidden=!done;
+  if(done&&R&&R.n>=3)$("fieldSummary").textContent=`${n} beacons · area ${fmt(R.area,2)} m² = ${fmt(R.area/1e4,4)} ha = ${fmt(R.area/4046.8564224,3)} acres · perimeter ${fmt(R.perim,2)} m`;
+  $("fieldUndo").disabled=!n||fieldWatch!==null;$("fieldNew").disabled=fieldWatch!==null;$("fieldPlot").textContent=`Plot: ${P().name}`;
+  if(R&&R.n>=3){$("fieldArea").textContent=fmt(R.area,2)+" m²";$("fieldSub").textContent=`${fmt(R.area/1e4,4)} ha · ${fmt(R.area/4046.8564224,3)} acres · ${n} beacons · perimeter ${fmt(R.perim,1)} m`;}
+  else{$("fieldArea").textContent=n?`${n} beacon${n>1?"s":""}`:"No beacons yet";$("fieldSub").textContent=`Area shows after 3 beacons.`;}
+  drawMini();}
+function drawMini(live){const w=mini.clientWidth,h=mini.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;
+  mini.width=Math.round(w*dpr);mini.height=Math.round(h*dpr);const g=mini.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);
+  const col={bg:css("--bg"),ink:css("--ink"),muted:css("--muted"),plot:css("--plot"),fill:css("--plot-fill"),acc:css("--accent"),panel:css("--panel"),warn:css("--warn")};
+  const fnum=css("--f-num"),fui=css("--f-ui");g.fillStyle=col.bg;g.fillRect(0,0,w,h);
+  const xy=(R&&R.xy)?R.xy.slice():[];let liveXY=null;
+  if(live){const u=toGrid(live,P().grid);liveXY={E:u.E,N:u.N};}
+  const all=liveXY?xy.concat([liveXY]):xy;
+  if(!all.length){g.fillStyle=col.muted;g.font="14px "+fui;g.textAlign="center";g.fillText("Your plot is drawn here as you capture beacons",w/2,h/2);return;}
+  let minE=Infinity,maxE=-Infinity,minN=Infinity,maxN=-Infinity;all.forEach(p=>{minE=Math.min(minE,p.E);maxE=Math.max(maxE,p.E);minN=Math.min(minN,p.N);maxN=Math.max(maxN,p.N);});
+  const dw=Math.max(maxE-minE,5),dh=Math.max(maxN-minN,5);const sc=Math.min((w-70)/dw,(h-60)/dh);const cx=(minE+maxE)/2,cy=(minN+maxN)/2;
+  const S=p=>[w/2+(p.E-cx)*sc,h/2-(p.N-cy)*sc];const sp=xy.map(S),n=sp.length;
+  if(n>=3){g.beginPath();sp.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fillStyle=col.fill;g.fill();}
+  if(n>=2){g.beginPath();sp.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.strokeStyle=col.plot;g.lineWidth=2.5;g.lineJoin="round";g.stroke();}
+  if(n>=3){g.save();if(!P().done)g.setLineDash([6,5]);else g.lineWidth=2.5;g.beginPath();g.moveTo(sp[n-1][0],sp[n-1][1]);g.lineTo(sp[0][0],sp[0][1]);g.strokeStyle=col.plot;if(!P().done)g.lineWidth=2;g.stroke();g.restore();}
+  if(R)R.sides.forEach(s=>{if(!P().done&&s.to===0&&n>=3&&s.from===n-1)return;const a=sp[s.from],b=sp[s.to];if(!a||!b)return;g.font="600 11px "+fnum;g.textAlign="center";g.textBaseline="middle";
+    const t=fmt(s.ground,1)+" m",tw=g.measureText(t).width,mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;g.fillStyle=col.bg;g.globalAlpha=.85;g.fillRect(mx-tw/2-3,my-7,tw+6,14);g.globalAlpha=1;g.fillStyle=col.ink;g.fillText(t,mx,my);});
+  let cxS=0,cyS=0;sp.forEach(p=>{cxS+=p[0];cyS+=p[1];});if(n){cxS/=n;cyS/=n;}
+  sp.forEach((p,i)=>{g.beginPath();g.arc(p[0],p[1],5,0,Math.PI*2);g.fillStyle=col.panel;g.fill();g.lineWidth=2.2;g.strokeStyle=col.plot;g.stroke();
+    let dx=p[0]-cxS,dy=p[1]-cyS;const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;if(n===1){dx=0;dy=-1;}
+    g.font="700 14px "+fui;g.fillStyle=col.ink;g.textAlign="center";g.textBaseline="middle";g.fillText(P().points[i].name,p[0]+dx*16,p[1]+dy*16);});
+  if(liveXY){const p=S(liveXY);if(n){g.save();g.setLineDash([3,4]);g.beginPath();g.moveTo(sp[n-1][0],sp[n-1][1]);g.lineTo(p[0],p[1]);g.strokeStyle=col.acc;g.lineWidth=1.5;g.stroke();g.restore();}
+    g.beginPath();g.arc(p[0],p[1],7,0,Math.PI*2);g.fillStyle=col.acc;g.globalAlpha=.35;g.fill();g.globalAlpha=1;g.beginPath();g.arc(p[0],p[1],3.5,0,Math.PI*2);g.fillStyle=col.acc;g.fill();
+    g.font="600 12px "+fui;g.fillStyle=col.acc;g.textAlign="center";g.fillText("You are here",p[0],p[1]-14);}
+  if(n>=3){g.font="700 15px "+fnum;g.fillStyle=col.ink;g.textAlign="center";g.textBaseline="middle";g.fillText(fmt(R.area,1)+" m²",cxS,cyS);}
+  g.save();g.translate(w-20,26);g.fillStyle=col.ink;g.beginPath();g.moveTo(0,-12);g.lineTo(6,7);g.lineTo(0,3);g.lineTo(-6,7);g.closePath();g.fill();g.font="700 11px "+fui;g.textAlign="center";g.fillText("N",0,-19);g.restore();}
+function fieldAverage(){const acc=Math.min(...fieldFixes.map(f=>f.accuracy));const good=fieldFixes.filter(f=>f.accuracy<=acc*2);
+  let w=0,la=0,lo=0;good.forEach(f=>{const wi=1/(f.accuracy*f.accuracy);w+=wi;la+=f.latitude*wi;lo+=f.longitude*wi;});return {lat:la/w,lon:lo/w,n:good.length,acc};}
+function fieldStop(saveIt){if(fieldWatch!==null)navigator.geolocation.clearWatch(fieldWatch);fieldWatch=null;$("fieldBtn").classList.remove("busy");
+  if(saveIt&&fieldFixes.length){const a=fieldAverage();let pmsg="";const last=P().points[P().points.length-1];
+    if(last){const dy=(a.lat-last.lat)*111320,dx=(a.lon-last.lon)*111320*Math.cos(a.lat*Math.PI/180);
+      if(Math.hypot(dx,dy)>2000){const old=P().name;S.parcels.push({name:"Plot "+(S.parcels.length+1),grid:Object.assign({},P().grid),points:[]});S.cur=S.parcels.length-1;
+        pmsg=` You are far from “${old}”, so a new plot “${P().name}” was started.`;}}
+    const g=P().grid,tz=Math.min(60,Math.max(1,Math.floor((a.lon+180)/6)+1)),th=a.lat<0?"S":"N";let zmsg="";
+    if(!P().points.length&&(g.zone!==tz||g.hemi!==th)){autoZone(a.lat,a.lon);zmsg=` UTM zone set to ${tz}${th}.`;}zmsg=pmsg+zmsg;
+    const name=nextName();P().points.push({name,lat:a.lat,lon:a.lon});save();refreshAll(true);
+    $("fieldStatus").textContent=`Beacon ${name} saved (average of ${a.n} fixes, about ±${a.acc.toFixed(1)} m).${zmsg} Walk to the next beacon.`;}
+  else if(saveIt)$("fieldStatus").textContent="No GPS fix was received, so nothing was saved. Try again in the open sky.";
+  fieldFixes=[];renderField();}
+$("fieldBtn").onclick=()=>{
+  if(fieldWatch!==null){fieldStop(true);return;}
+  if(gpsWatch!==null)stopGps(false);
+  if(!("geolocation" in navigator)){$("fieldStatus").textContent="This device does not offer GPS location.";return;}
+  fieldFixes=[];fieldT0=Date.now();const name=nextName();$("fieldBtn").textContent=`Stop now and save beacon ${name}`;$("fieldBtn").classList.add("busy");$("fieldUndo").disabled=true;
+  $("fieldStatus").textContent=`Getting GPS for beacon ${name}… keep the phone still on the beacon.`;
+  fieldWatch=navigator.geolocation.watchPosition(pos=>{const c=pos.coords;fieldFixes.push(c);const best=Math.min(...fieldFixes.map(f=>f.accuracy));
+      $("fieldStatus").textContent=`Beacon ${name}: ${fieldFixes.length} of 30 fixes · ±${c.accuracy.toFixed(1)} m (best ±${best.toFixed(1)} m) · ${Math.round((Date.now()-fieldT0)/1000)} s`;
+      drawMini(fieldAverage());if(fieldFixes.length>=30)fieldStop(true);},
+    err=>{$("fieldStatus").textContent=err.code===1?"Location permission was refused. Allow location for this app, then try again.":"GPS error: "+err.message+". Try again.";fieldStop(false);},
+    {enableHighAccuracy:true,maximumAge:0,timeout:30000});};
+$("fieldFinish").onclick=()=>{if(fieldWatch!==null)fieldStop(true);if(P().points.length<3){$("fieldStatus").textContent="You need at least 3 beacons to finish a plot.";return;}
+  P().done=true;save();refreshAll(true);$("fieldStatus").textContent=`Plot “${P().name}” finished. The last beacon is joined back to beacon ${P().points[0].name}.`;
+  $("fieldDone").scrollIntoView({behavior:"smooth",block:"nearest"});};
+$("fdReopen").onclick=()=>{P().done=false;save();refreshAll(false);$("fieldStatus").textContent="You can capture more beacons now. Press Finish plot again when done.";};
+$("fdPng").onclick=()=>{$("exportPng").click();setTimeout(()=>{$("fdMsg").textContent=$("exportMsg").textContent;$("fdMsg").className=$("exportMsg").className;},800);};
+$("fdCsv").onclick=()=>{$("exportCsv").click();setTimeout(()=>{$("fdMsg").textContent=$("exportMsg").textContent;$("fdMsg").className=$("exportMsg").className;},800);};
+$("fdCopy").onclick=()=>{$("copyReport").click();setTimeout(()=>{$("fdMsg").textContent=$("exportMsg").textContent;$("fdMsg").className=$("exportMsg").className;},800);};
+$("fieldNew").onclick=()=>{$("newParcel").click();$("fieldStatus").textContent=`Started “${P().name}”. Stand on the first beacon and press the green button.`;};
+$("fieldUndo").onclick=()=>{const pts=P().points;if(!pts.length)return;P().done=false;const q=pts.pop();save();refreshAll(true);$("fieldStatus").textContent=`Removed beacon ${q.name}.`;};
+new ResizeObserver(()=>drawMini()).observe($("miniWrap"));
 refreshAll(true);renderConv();
 
 /* Offline install when served over http(s) next to sw.js */
-if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{});}
+if("serviceWorker" in navigator&&!window.AndroidSaver&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{});}
 window.__survey={llToUtm,utmToLl,arcToWgs,wgsToArc,compute,parseAngle,importText,ELL};
 })();
 </script>
